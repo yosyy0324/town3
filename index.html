@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>都市開発ゲーム v2</title>
+<style>
+body { font-family:sans-serif; margin:0; padding:0; display:flex; flex-direction:column; align-items:center; }
+#info { position:fixed; width:100%; display:flex; justify-content:space-between; padding:5px 10px; box-sizing:border-box; top:0; background:#fff; z-index:2;}
+#bottom-left { position:fixed; bottom:0; left:0; padding:5px; z-index:2;}
+#bottom-right { position:fixed; bottom:0; right:0; padding:5px; z-index:2;}
+#toolbar { position:fixed; top:40px; display:flex; flex-wrap:wrap; justify-content:center; width:100%; padding:5px; background:#fff; z-index:2;}
+.tool-button { padding:5px 8px; margin:2px; border:1px solid #333; border-radius:3px; background:#eee; font-size:12px; touch-action: manipulation;}
+.tool-button.selected { background:#ccc;}
+#map-container { width:100%; height:calc(100vh - 120px); overflow:auto; margin-top:80px; }
+#map { display:grid; grid-template-columns: repeat(40, 40px); grid-template-rows: repeat(40, 40px); gap:2px; }
+.cell { width:40px; height:40px; background:#e0e0e0; border:1px solid #333; display:flex; justify-content:center; align-items:center; font-size:10px; text-align:center; touch-action: manipulation; }
+.residential { background:#90ee90; }
+.mansionH { background:#66ccff; }
+.mansionV { background:#3399ff; }
+.largeMansion { background:#0033cc; color:#fff; }
+.tower { background:#9900cc; color:#fff; }
+.store { background:#ffcc99; }
+.supermarket { background:#ff9966; }
+.department { background:#ff6600; color:#fff; }
+.towerBuilding { background:#cc3300; color:#fff; }
+.road { background:#a0a0a0; }
+.track { background:#666666; }
+.station { background:#ff0000; color:#fff; }
+.conbini { background:#ffdd77; }
+.tera { background:#99ffcc; }
+.commercial { background:#aa66ff; }
+.stationMansion { background:#ff33cc; color:#fff; }
+.skyscraper { background:#3300ff; color:#fff; }
+</style>
+</head>
+<body>
+
+<div id="info">
+  <div id="info-left">経済規模: <span id="economy">0</span></div>
+  <div id="info-right">年月: <span id="time">1/1</span></div>
+</div>
+<div id="toolbar"></div>
+<div id="map-container"><div id="map"></div></div>
+<div id="bottom-left">人口: <span id="population">0</span></div>
+<div id="bottom-right">お金: <span id="money">200000000</span></div>
+
+<script>
+// マップ
+const mapSize=40;
+const mapElement=document.getElementById('map');
+const toolbar=document.getElementById('toolbar');
+const mapData=[];
+let selectedBuilding=null;
+
+// ゲーム状態
+let population=0, money=200000000, economy=0, year=1, month=1;
+
+// 建物種類
+const buildingTypes=[
+{name:'道路', class:'road', width:1, height:1, cost:1000000, popIncrease:0, popVar:[0,0], econIncrease:0, monthlyPop:0, monthlyEcon:0, effectRange:0, effectMult:1},
+{name:'線路', class:'track', width:1, height:1, cost:1000000, popIncrease:0, popVar:[0,0], econIncrease:0, monthlyPop:0, monthlyEcon:0, effectRange:0, effectMult:1},
+{name:'駅', class:'station', width:1, height:1, cost:100000000, popIncrease:0, popVar:[0,0], econIncrease:0, monthlyPop:0, monthlyEcon:0, effectRange:4, effectMult:1},
+{name:'家', class:'residential', width:1, height:1, cost:10000000, popIncrease:100, popVar:[-2,3], econIncrease:0, monthlyPop:0, monthlyEcon:0, effectRange:0, effectMult:1},
+{name:'マンション横', class:'mansionH', width:2, height:1, cost:40000000, popIncrease:500, popVar:[-7,10], econIncrease:0, monthlyPop:0, monthlyEcon:0, effectRange:0, effectMult:1},
+{name:'マンション縦', class:'mansionV', width:1, height:2, cost:40000000, popIncrease:500, popVar:[-7,10], econIncrease:0, monthlyPop:0, monthlyEcon:0, effectRange:0, effectMult:1},
+{name:'大型マンション', class:'largeMansion', width:2, height:2, cost:100000000, popIncrease:1200, popVar:[-15,25], econIncrease:0, monthlyPop:0, monthlyEcon:0, effectRange:0, effectMult:1},
+{name:'タワーマンション', class:'tower', width:2, height:2, cost:200000000, popIncrease:2500, popVar:[-25,40], econIncrease:0, monthlyPop:0, monthlyEcon:0, effectRange:0, effectMult:1},
+{name:'店', class:'store', width:1, height:1, cost:10000000, popIncrease:0, popVar:[0,0], econIncrease:2000000, monthlyPop:0, monthlyEcon:20000, effectRange:1, effectMult:1.05},
+{name:'スーパー', class:'supermarket', width:2, height:1, cost:30000000, popIncrease:0, popVar:[0,0], econIncrease:7000000, monthlyPop:0, monthlyEcon:70000, effectRange:2, effectMult:1.1},
+{name:'寺', class:'tera', width:1, height:1, cost:1000000, popIncrease:0, popVar:[0,0], econIncrease:0, monthlyPop:0.002, monthlyEcon:0.002, effectRange:3, effectMult:1},
+{name:'コンビニ', class:'conbini', width:1, height:1, cost:20000000, popIncrease:0, popVar:[0,0], econIncrease:300000, monthlyPop:0, monthlyEcon:30000, effectRange:5, effectMult:1.05},
+{name:'商業ビル', class:'commercial', width:2, height:2, cost:200000000, popIncrease:0, popVar:[0,0], econIncrease:50000000, monthlyPop:0, monthlyEcon:0, effectRange:4, effectMult:1.1},
+{name:'駅マンション', class:'stationMansion', width:2, height:1, cost:200000000, popIncrease:1000, popVar:[0,0], econIncrease:0, monthlyPop:0, monthlyEcon:0, effectRange:5, effectMult:1.3},
+{name:'超高層ビル', class:'skyscraper', width:4, height:4, cost:2000000000, popIncrease:0, popVar:[0,0], econIncrease:300000000, monthlyPop:0, monthlyEcon:10000000, effectRange:7, effectMult:1.1}
+];
+
+// ツールバー作成
+buildingTypes.forEach(b=>{
+  const btn=document.createElement('button');
+  btn.className='tool-button';
+  btn.textContent=b.name;
+  btn.onclick=()=>{
+    document.querySelectorAll('.tool-button').forEach(x=>x.classList.remove('selected'));
+    btn.classList.add('selected');
+    selectedBuilding=b;
+  };
+  toolbar.appendChild(btn);
+});
+
+// マップ生成
+for(let y=0;y<mapSize;y++){
+  mapData[y]=[];
+  for(let x=0;x<mapSize;x++){
+    const cell=document.createElement('div');
+    cell.className='cell';
+    cell.dataset.x=x;
+    cell.dataset.y=y;
+    cell.addEventListener('click',()=>buildOrRemove(x,y));
+    mapElement.appendChild(cell);
+    mapData[y][x]=null;
+  }
+}
+
+// UI更新
+function updateUI(){
+  document.getElementById('population').textContent=Math.floor(population);
+  document.getElementById('money').textContent=money;
+  document.getElementById('economy').textContent=Math.floor(economy);
+  document.getElementById('time').textContent=`${year}/${month}`;
+}
+
+// 建物削除・建設
+function buildOrRemove(x,y){
+  const existing=mapData[y][x];
+  if(existing){
+    if(confirm(`${existing.name}を削除しますか？`)){
+      money+=Math.floor(existing.cost/2);
+      removeBuilding(x,y,existing);
+      saveGame(); updateUI();
+    }
+    return;
+  }
+  if(!selectedBuilding){ alert('建物を選択してください'); return; }
+  if(money<selectedBuilding.cost){ alert('お金が足りません'); return; }
+  if(!canBuild(x,y,selectedBuilding)){ alert('スペースが足りません'); return; }
+  money-=selectedBuilding.cost;
+  placeBuilding(x,y,selectedBuilding);
+  saveGame(); updateUI();
+}
+
+// 建設可能判定
+function canBuild(x,y,type){
+  if(x+type.width>mapSize||y+type.height>mapSize) return false;
+  for(let dy=0;dy<type.height;dy++){
+    for(let dx=0;dx<type.width;dx++){
+      if(mapData[y+dy][x+dx]) return false;
+    }
+  }
+  return true;
+}
+
+// 建物配置
+function placeBuilding(x,y,type){
+  for(let dy=0;dy<type.height;dy++){
+    for(let dx=0;dx<type.width;dx++){
+      const cell=mapElement.children[(y+dy)*mapSize+(x+dx)];
+      cell.className='cell '+type.class;
+      cell.textContent=type.name;
+      mapData[y+dy][x+dx]={...type, originX:x, originY:y};
+    }
+  }
+}
+
+// 建物削除
+function removeBuilding(x,y,building){
+  for(let dy=0;dy<building.height;dy++){
+    for(let dx=0;dx<building.width;dx++){
+      const cell=mapElement.children[(building.originY+dy)*mapSize+(building.originX+dx)];
+      cell.className='cell';
+      cell.textContent='';
+      mapData[building.originY+dy][building.originX+dx]=null;
+    }
+  }
+}
+
+// 毎月処理
+function monthlyUpdate(){
+  let totalPop=0, totalEcon=0;
+  for(let y=0;y<mapSize;y++){
+    for(let x=0;x<mapSize;x++){
+      const b=mapData[y][x];
+      if(!b||b.originX!==x||b.originY!==y) continue;
+      let pop=b.popIncrease;
+      if(b.popVar) pop+=Math.floor(Math.random()*(b.popVar[1]-b.popVar[0]+1))+b.popVar[0];
+      let econ=b.econIncrease;
+      if(b.monthlyEcon) econ+=b.monthlyEcon;
+      totalPop+=pop;
+      totalEcon+=econ;
+    }
+  }
+  population+=totalPop;
+  economy+=totalEcon;
+  const moneyGain=Math.floor(economy*0.008+population*30000);
+  money+=moneyGain;
+  month++;
+  if(month>12){ month=1; year++; }
+  updateUI();
+  saveGame();
+}
+
+// 保存・読込
+function saveGame(){
+  localStorage.setItem('cityGame',JSON.stringify({mapData,population,money,economy,year,month}));
+}
+function loadGame(){
+  const data=JSON.parse(localStorage.getItem('cityGame'));
+  if(!data) return;
+  for(let y=0;y<mapSize;y++){
+    for(let x=0;x<mapSize;x++){
+      mapData[y][x]=null;
+      const cell=mapElement.children[y*mapSize+x];
+      cell.className='cell';
+      cell.textContent='';
+    }
+  }
+  Object.assign({population,money,economy,year,month},data);
+  data.mapData.forEach((row,y)=>{
+    row.forEach((b,x)=>{
+      if(b) placeBuilding(x,y,b);
+    });
+  });
+  updateUI();
+}
+
+// 初期化
+loadGame();
+updateUI();
+setInterval(monthlyUpdate,50000); // 50秒で1ヶ月
+</script>
+</body>
+</html>
